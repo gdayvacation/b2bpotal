@@ -2175,7 +2175,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   /** Keep marina check-in board in sync across devices (Supabase) and same-browser tabs. */
   useEffect(() => {
     if (!hydrated) return
-    if (sessionRole === 'partner') return
+    if (sessionRole === 'partner' || sessionRole === 'assistant') return
 
     let cancelled = false
     let migrateAttempted = false

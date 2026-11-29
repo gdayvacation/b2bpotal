@@ -2078,7 +2078,7 @@ export async function saveAgentCompany(slug: string, profile: AgentCompanyProfil
     if (error) throw new Error(error.message)
     return
   }
-  if (role !== 'admin' && role !== 'accounting') {
+  if (role !== 'admin' && role !== 'accounting' && role !== 'assistant') {
     throw new Error('Sign in again to save company details.')
   }
   const { error } = await supabase

@@ -26,7 +26,8 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
-import { logoutStaff, readStaffSession } from '@/lib/staff-auth'
+import { logoutStaff, readStaffSession, type StaffRole } from '@/lib/staff-auth'
+import { canUseCheckInAdmin, isAdminPortalRole } from '@/lib/staff-roles'
 import { useStaffDataLive } from '@/components/portal-provider'
 
 const nav = [
@@ -142,12 +143,16 @@ function currentPageLabel(pathname: string) {
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const [authed, setAuthed] = useState<boolean | null>(null)
+  const [staffRole, setStaffRole] = useState<StaffRole | null>(null)
   const staffDataLive = useStaffDataLive()
 
   useEffect(() => {
     let cancelled = false
     void readStaffSession().then((role) => {
-      if (!cancelled) setAuthed(role === 'admin')
+      if (!cancelled) {
+        setStaffRole(role)
+        setAuthed(isAdminPortalRole(role))
+      }
     })
     return () => {
       cancelled = true
@@ -171,6 +176,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   const current = currentPageLabel(pathname)
+  const navItems = staffRole && !canUseCheckInAdmin(staffRole)
+    ? nav.filter((item) => item.href !== '/admin/check-in')
+    : nav
 
   return (
     <div className="gday-app relative">
@@ -196,7 +204,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
         <nav className="flex flex-1 flex-col gap-1 px-3 pb-4">
           <p className="gday-soft-label px-3 py-2">Operations</p>
-          {nav.map((item) => (
+          {navItems.map((item) => (
             <NavLink key={item.href} item={item} pathname={pathname} />
           ))}
           <AccountingNav pathname={pathname} />
@@ -204,7 +212,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </nav>
         <div className="border-t border-teal-900/8 p-4">
           <div className="rounded-2xl bg-gradient-to-br from-teal-50 via-white to-sky-50 px-3.5 py-3 ring-1 ring-teal-900/6">
-            <p className="text-xs font-medium text-teal-950">Signed in as admin</p>
+            <p className="text-xs font-medium text-teal-950">
+              {staffRole === 'assistant' ? 'Signed in as assistant' : 'Signed in as admin'}
+            </p>
             <button
               type="button"
               onClick={signOut}
@@ -221,7 +231,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-teal-900/8 bg-white/70 px-4 backdrop-blur-xl sm:h-16 lg:px-8">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-sky-400/50 via-teal-500/60 to-amber-400/40" />
           <div className="flex min-w-0 items-center gap-3">
-            <MobileNav pathname={pathname} onSignOut={signOut} />
+            <MobileNav pathname={pathname} onSignOut={signOut} navItems={navItems} />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-teal-950 lg:hidden">{current}</p>
               <p className="hidden text-sm text-teal-800/50 lg:block">
@@ -242,7 +252,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               Sign out
             </Button>
             <div className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 via-teal-500 to-cyan-700 text-[11px] font-semibold text-white shadow-md shadow-teal-600/25">
-              AD
+              {staffRole === 'assistant' ? 'AS' : 'AD'}
             </div>
           </div>
         </header>
@@ -410,7 +420,15 @@ function NavLink({
   )
 }
 
-function MobileNav({ pathname, onSignOut }: { pathname: string; onSignOut: () => void }) {
+function MobileNav({
+  pathname,
+  onSignOut,
+  navItems,
+}: {
+  pathname: string
+  onSignOut: () => void
+  navItems: (typeof nav)[number][]
+}) {
   return (
     <Sheet>
       <SheetTrigger
@@ -425,7 +443,7 @@ function MobileNav({ pathname, onSignOut }: { pathname: string; onSignOut: () =>
           </SheetTitle>
         </SheetHeader>
         <div className="flex flex-col gap-1 px-3">
-          {nav.map((item) => (
+          {navItems.map((item) => (
             <NavLink key={item.href} item={item} pathname={pathname} />
           ))}
           <AccountingNav pathname={pathname} />

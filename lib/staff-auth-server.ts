@@ -1,10 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import type { StaffRole } from '@/lib/staff-auth'
+import { isStaffRole } from '@/lib/staff-roles'
 
 export const STAFF_COOKIE = 'gday-staff'
 
 export const STAFF_ADMIN_EMAIL = 'gday-staff-admin@internal.gday'
 export const STAFF_ACCOUNTING_EMAIL = 'gday-staff-accounting@internal.gday'
+export const STAFF_ASSISTANT_EMAIL = 'gday-staff-assistant@internal.gday'
 
 /**
  * Days without any staff activity before the device is logged out.
@@ -27,17 +29,38 @@ export type StaffSessionParts = {
   token: string
 }
 
-export function isStaffRole(value: string | undefined | null): value is StaffRole {
-  return value === 'admin' || value === 'accounting'
-}
+export { isStaffRole } from '@/lib/staff-roles'
 
 function pinFor(role: StaffRole) {
   const value =
-    role === 'admin' ? process.env.STAFF_ADMIN_PIN : process.env.STAFF_ACCOUNTING_PIN
+    role === 'admin'
+      ? process.env.STAFF_ADMIN_PIN
+      : role === 'accounting'
+        ? process.env.STAFF_ACCOUNTING_PIN
+        : ''
   return value?.trim() || ''
 }
 
+export function assistantCredentialsConfigured() {
+  return expectedAssistantUser().length > 0 && expectedAssistantPassword().length > 0
+}
+
+function expectedAssistantUser() {
+  return (process.env.STAFF_ASSISTANT_USER?.trim() || 'NAMO').toUpperCase()
+}
+
+function expectedAssistantPassword() {
+  return process.env.STAFF_ASSISTANT_PASSWORD?.trim() || '1234'
+}
+
+export function verifyAssistantCredentials(username: string, password: string) {
+  if (!assistantCredentialsConfigured()) return false
+  const user = username.trim().toUpperCase()
+  return user === expectedAssistantUser() && password === expectedAssistantPassword()
+}
+
 export function staffPinConfigured(role: StaffRole) {
+  if (role === 'assistant') return assistantCredentialsConfigured()
   return pinFor(role).length > 0
 }
 
@@ -50,7 +73,9 @@ export function staffMaxSessions(role: StaffRole) {
   const raw =
     role === 'admin'
       ? process.env.STAFF_ADMIN_MAX_SESSIONS
-      : process.env.STAFF_ACCOUNTING_MAX_SESSIONS
+      : role === 'accounting'
+        ? process.env.STAFF_ACCOUNTING_MAX_SESSIONS
+        : process.env.STAFF_ASSISTANT_MAX_SESSIONS
   const n = Math.floor(Number(raw))
   if (Number.isFinite(n) && n >= 1) return Math.min(n, 10)
   // Default: six devices each. Override via env (max 10, enforced by the database function).
@@ -94,7 +119,12 @@ export async function createStaffSupabaseSession(role: StaffRole) {
   const supabase = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
-  const email = role === 'admin' ? STAFF_ADMIN_EMAIL : STAFF_ACCOUNTING_EMAIL
+  const email =
+    role === 'admin'
+      ? STAFF_ADMIN_EMAIL
+      : role === 'accounting'
+        ? STAFF_ACCOUNTING_EMAIL
+        : STAFF_ASSISTANT_EMAIL
   const { data, error } = await supabase.auth.signInWithPassword({ email, password })
   if (error || !data.session) {
     console.warn('[staff-auth] staff supabase sign-in failed', error?.message)
@@ -164,6 +194,13 @@ export async function validateStaffDeviceSession(parts: StaffSessionParts): Prom
 export async function hasStaffSession(cookieValue: string | undefined | null, role: StaffRole) {
   const parts = parseStaffCookie(cookieValue)
   if (!parts || parts.role !== role) return false
+  return validateStaffDeviceSession(parts)
+}
+
+/** Admin dashboard routes — full admin or assistant (no check-in). */
+export async function hasAdminPortalSession(cookieValue: string | undefined | null) {
+  const parts = parseStaffCookie(cookieValue)
+  if (!parts || (parts.role !== 'admin' && parts.role !== 'assistant')) return false
   return validateStaffDeviceSession(parts)
 }
 

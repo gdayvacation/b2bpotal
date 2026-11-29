@@ -1,5 +1,10 @@
 import { AdminCheckIn } from '@/components/admin/admin-check-in'
+import { AdminCheckInGate } from '@/components/admin/admin-check-in-gate'
 
 export default function Page() {
-  return <AdminCheckIn />
+  return (
+    <AdminCheckInGate>
+      <AdminCheckIn />
+    </AdminCheckInGate>
+  )
 }

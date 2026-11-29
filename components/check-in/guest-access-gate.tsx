@@ -102,7 +102,7 @@ export async function ensureGuestCheckInSession(code: string, token: string): Pr
     const role = String(session.user.app_metadata?.role ?? '')
     const claim = String(session.user.app_metadata?.booking_code ?? '')
     if (role === 'guest' && claim === code.trim()) return true
-    if (role === 'admin' || role === 'accounting' || role === 'helper') return true
+    if (role === 'admin' || role === 'accounting' || role === 'assistant' || role === 'helper') return true
   }
   return reopenGuestCheckInSession(code, token)
 }

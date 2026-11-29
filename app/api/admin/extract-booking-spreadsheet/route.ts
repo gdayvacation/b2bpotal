@@ -8,7 +8,7 @@ import {
   generateGeminiJsonText,
   looksLikeGoogleAiStudioKey,
 } from '@/lib/gemini-booking-extract'
-import { hasStaffSession, STAFF_COOKIE } from '@/lib/staff-auth-server'
+import { hasAdminPortalSession, STAFF_COOKIE } from '@/lib/staff-auth-server'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -51,7 +51,7 @@ Rules:
 
 async function requireAdmin() {
   const jar = await cookies()
-  return hasStaffSession(jar.get(STAFF_COOKIE)?.value, 'admin')
+  return hasAdminPortalSession(jar.get(STAFF_COOKIE)?.value)
 }
 
 function parseAiRowsJson(text: string, idPrefix: string): BookingSpreadsheetRow[] {

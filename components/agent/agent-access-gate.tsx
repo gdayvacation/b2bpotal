@@ -42,7 +42,7 @@ export function AgentAccessGate({
     async function unlock() {
       const staff = await readStaffSession()
       if (cancelled) return
-      if (staff === 'admin') {
+      if (staff === 'admin' || staff === 'assistant') {
         setState('ok')
         return
       }

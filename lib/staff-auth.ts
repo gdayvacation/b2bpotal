@@ -1,7 +1,8 @@
 import { getSupabaseBrowserClient, hasSupabaseConfig } from '@/lib/supabase/client'
 import { GUEST_SIGNED_IN_EVENT } from '@/lib/check-in-access'
+import { isStaffRole } from '@/lib/staff-roles'
 
-export type StaffRole = 'admin' | 'accounting'
+export type StaffRole = 'admin' | 'accounting' | 'assistant'
 
 export const ADMIN_AUTH_VALUE = 'admin'
 export const ACCOUNTING_AUTH_VALUE = 'account'
@@ -41,6 +42,19 @@ export async function loginStaff(role: StaffRole, pin: string) {
   await applySupabaseSession(payload.accessToken, payload.refreshToken)
 }
 
+export async function loginAssistant(username: string, password: string) {
+  const response = await fetch('/api/staff/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'assistant', username, password }),
+  })
+  const payload = (await response.json().catch(() => ({}))) as StaffLoginResponse
+  if (!response.ok) {
+    throw new Error(payload.error || 'Username or password is incorrect.')
+  }
+  await applySupabaseSession(payload.accessToken, payload.refreshToken)
+}
+
 export async function logoutStaff() {
   try {
     if (hasSupabaseConfig()) {
@@ -56,7 +70,7 @@ export async function readStaffSession(): Promise<StaffRole | null> {
   const response = await fetch('/api/staff/session', { cache: 'no-store' })
   if (!response.ok) return null
   const payload = (await response.json().catch(() => ({}))) as StaffSessionResponse
-  const role = payload.role === 'admin' || payload.role === 'accounting' ? payload.role : null
+  const role = isStaffRole(payload.role) ? payload.role : null
   if (role) await ensureStaffDatabaseSession(role)
   return role
 }

@@ -2,10 +2,11 @@
 
 import { useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
-import { ArrowRight, KeyRound, Landmark, Mail, Shield } from 'lucide-react'
+import { ArrowRight, KeyRound, Landmark, Mail, Shield, UserCog } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { BRAND_SHORT } from '@/lib/brand'
-import { loginStaff, type StaffRole } from '@/lib/staff-auth'
+import { loginAssistant, loginStaff, type StaffRole } from '@/lib/staff-auth'
+import { ASSISTANT_AUTH_VALUE } from '@/lib/staff-roles'
 import { cn } from '@/lib/utils'
 
 export function HomePortal() {
@@ -56,7 +57,7 @@ export function HomePortal() {
 
       <section>
         <p className="gday-soft-label mb-3">Quick access</p>
-        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
           <PasscodeCard
             id="admin"
             title="Admin"
@@ -66,6 +67,7 @@ export function HomePortal() {
             tone="teal"
             role="admin"
           />
+          <AssistantAccessCard />
           <PasscodeCard
             id="accounting"
             title="Accounting / บัญชี"
@@ -78,6 +80,95 @@ export function HomePortal() {
         </div>
       </section>
     </div>
+  )
+}
+
+function AssistantAccessCard() {
+  const [username, setUsername] = useState(ASSISTANT_AUTH_VALUE)
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const passwordRef = useRef<HTMLInputElement>(null)
+
+  async function unlock() {
+    if (busy) return
+    if (!username.trim() || !password) {
+      setError('Enter username and password.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await loginAssistant(username, password)
+      window.location.assign('/admin')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Username or password is incorrect.')
+      setPassword('')
+      requestAnimationFrame(() => passwordRef.current?.focus())
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void unlock()
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="gday-scale-in flex flex-col justify-between rounded-[1.5rem] bg-gradient-to-br from-slate-700 via-slate-800 to-teal-950 p-5 text-white shadow-[0_20px_50px_-28px_rgba(15,23,42,0.85)] sm:p-6"
+    >
+      <div>
+        <div className="mb-4 flex size-11 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/15">
+          <UserCog className="size-5" />
+        </div>
+        <h2 className="font-display text-lg font-semibold">ผู้ช่วยแอดมิน</h2>
+        <p className="mt-1 text-sm text-slate-100/70">Admin ทุกหน้ายกเว้น Check-in</p>
+      </div>
+
+      <div className="mt-6 space-y-3">
+        <label className="block">
+          <span className="sr-only">Username</span>
+          <input
+            type="text"
+            autoComplete="username"
+            value={username}
+            onChange={(event) => {
+              setUsername(event.target.value)
+              if (error) setError('')
+            }}
+            placeholder="Username"
+            className="h-12 w-full rounded-xl border-0 bg-white/15 px-3.5 text-base text-white outline-none ring-1 ring-white/20 placeholder:text-white/45 focus-visible:ring-2 focus-visible:ring-white/55"
+          />
+        </label>
+        <label className="block">
+          <span className="sr-only">Password</span>
+          <input
+            ref={passwordRef}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              if (error) setError('')
+            }}
+            placeholder="Password"
+            className="h-12 w-full rounded-xl border-0 bg-white/15 px-3.5 text-base text-white outline-none ring-1 ring-white/20 placeholder:text-white/45 focus-visible:ring-2 focus-visible:ring-white/55"
+          />
+        </label>
+        {error ? <p className="text-sm text-red-100">{error}</p> : null}
+        <Button
+          type="submit"
+          disabled={busy}
+          className="h-11 w-full rounded-xl bg-white/15 text-white ring-1 ring-white/15 hover:bg-white/25"
+        >
+          {busy ? 'Opening…' : 'Open admin'}
+          <ArrowRight data-icon="inline-end" />
+        </Button>
+      </div>
+    </form>
   )
 }
 
