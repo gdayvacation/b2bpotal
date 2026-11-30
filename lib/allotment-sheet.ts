@@ -123,7 +123,7 @@ function isMoneyOnlyTransfer(transfer: LotTransfer) {
   return transfer.heads === 0 && transfer.amount !== 0
 }
 
-/** National park fees for guests on Exc bookings when the lot rate is Exc. */
+/** Prepaid pool: on Exc lots, deduct park for Included bookings (not Not Included / guest pays). */
 function dayParkFeeCharge(
   bookings: AllotmentSheetBooking[],
   program: Program,
@@ -134,7 +134,7 @@ function dayParkFeeCharge(
   const rates = excludedParkFeeRates(nationalParkFee)
   return bookings.reduce((sum, booking) => {
     if (booking.chargedCancel) return sum
-    if (booking.parkFee === 'Included') return sum
+    if (booking.parkFee === 'Not Included') return sum
     const adults = Math.max(0, booking.adults)
     const children = Math.max(0, booking.children)
     return sum + adults * rates.adult + children * rates.child
