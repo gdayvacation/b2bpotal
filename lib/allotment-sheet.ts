@@ -4,14 +4,13 @@ import {
   type AgentAllotment,
   type AgentAllotmentParkFee,
 } from '@/lib/supabase/agent-allotment-db'
-import { DEFAULT_NATIONAL_PARK_FEE, excludedParkFeeRates } from '@/lib/invoice'
-import type { Program } from '@/lib/types'
 import {
   changeDateFeeForAllotment,
   extraZoneChargeFromNote,
   NO_TRANSFER_DISCOUNT_PER_PERSON,
 } from '@/lib/invoice'
 import type { AgentAllotmentDaily, AgentBookingDayPax } from '@/lib/supabase/agent-allotment-daily-db'
+import type { Program } from '@/lib/types'
 
 export type LotTransfer = {
   id: string
@@ -121,24 +120,6 @@ function poolIncludesPrepaid(pool: AllotmentMoneyPool) {
 
 function isMoneyOnlyTransfer(transfer: LotTransfer) {
   return transfer.heads === 0 && transfer.amount !== 0
-}
-
-/** Prepaid pool: on Exc lots, deduct park for Included bookings (not Not Included / guest pays). */
-function dayParkFeeCharge(
-  bookings: AllotmentSheetBooking[],
-  program: Program,
-  lotParkFee: AgentAllotmentParkFee,
-  nationalParkFee: number,
-) {
-  if (program !== 'PP' || lotParkFee === 'inc') return 0
-  const rates = excludedParkFeeRates(nationalParkFee)
-  return bookings.reduce((sum, booking) => {
-    if (booking.chargedCancel) return sum
-    if (booking.parkFee === 'Not Included') return sum
-    const adults = Math.max(0, booking.adults)
-    const children = Math.max(0, booking.children)
-    return sum + adults * rates.adult + children * rates.child
-  }, 0)
 }
 
 export type AllotmentSheetLine = {
@@ -279,7 +260,7 @@ type BuildAllotmentSheetInput = {
   usageUntilDay?: string
   /** Booking days that belong on this lot. An empty list shows the lot's money and heads only. */
   usageRanges?: AllotmentUsageRange[] | null
-  /** combined = one sheet; trip = heads + tour money; prepaid = cash pool + park/fees. */
+  /** combined = one sheet; trip = heads + tour money; prepaid = cash pool + fees (park is manual). */
   moneyPool?: AllotmentMoneyPool
   program?: Program
   lotParkFee?: AgentAllotmentParkFee
@@ -305,12 +286,6 @@ export function buildAllotmentSheet(input: BuildAllotmentSheetInput): AllotmentS
 
   const deductChildren = input.deductChildren !== false
   const moneyPool = input.moneyPool ?? 'combined'
-  const program = input.program ?? 'PP'
-  const lotParkFee: AgentAllotmentParkFee = input.lotParkFee ?? 'exc'
-  const nationalParkFee =
-    input.nationalParkFee != null && input.nationalParkFee > 0
-      ? input.nationalParkFee
-      : DEFAULT_NATIONAL_PARK_FEE
   const lots = sortLots(input.lots)
   if (lots.length === 0) return []
   const ledgerBacked =
@@ -480,28 +455,6 @@ export function buildAllotmentSheet(input: BuildAllotmentSheetInput): AllotmentS
         }),
       0,
     )
-  const parkCharge =
-    poolIncludesPrepaid(moneyPool) && moneyPool !== 'combined'
-      ? dayParkFeeCharge(bookings, program, lotParkFee, nationalParkFee)
-      : 0
-  if (parkCharge > 0) {
-    events.push({
-      key: `park-${day}`,
-      date: day,
-      sort: `2-${day}`,
-      kind: 'charge',
-      note: 'National park fee',
-      bookings: [],
-      headsDelta: 0,
-      moneyDelta: -parkCharge,
-      value: null,
-      counted,
-      pending: false,
-      childrenInvoiced: 0,
-      lotId: null,
-      paymentId: null,
-    })
-  }
     const showTripCharges = moneyPool === 'combined'
     const showPrepaidCharges = poolIncludesPrepaid(moneyPool) && moneyPool !== 'combined'
     if (zoneCharge > 0 && (showTripCharges || showPrepaidCharges)) {
@@ -536,29 +489,6 @@ export function buildAllotmentSheet(input: BuildAllotmentSheetInput): AllotmentS
         counted,
         pending: false,
         childrenInvoiced: 0,
-        lotId: null,
-        paymentId: null,
-      })
-    }
-    if (moneyPool === 'prepaid' && bookings.length > 0) {
-      const guestNote =
-        note ||
-        (deductChildren
-          ? `${dayAdults + dayChildren} guests`
-          : `${dayAdults} AD${dayChildren > 0 ? ` · ${dayChildren} CH` : ''}`)
-      events.push({
-        key: `prepaid-day-${day}`,
-        date: day,
-        sort: `4-${day}`,
-        kind: 'usage',
-        note: guestNote,
-        bookings,
-        headsDelta: 0,
-        moneyDelta: null,
-        value: null,
-        counted,
-        pending,
-        childrenInvoiced,
         lotId: null,
         paymentId: null,
       })

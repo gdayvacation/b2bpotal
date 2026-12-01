@@ -523,7 +523,8 @@ export function AllotmentSheet({
   function renderLedgerRow(line: AllotmentSheetLine, index: number) {
     const editing = editingKey === line.key
     const cell = 'border border-teal-900/10'
-    const canOpen = line.kind === 'usage' && (line.bookings.length > 0 || usageParts(line.note).length > 0)
+    const canOpen =
+      !moneyOnlyRows && line.kind === 'usage' && (line.bookings.length > 0 || usageParts(line.note).length > 0)
     const open = canOpen && openUsage.has(line.key)
     return (
       <tr
@@ -737,7 +738,7 @@ export function AllotmentSheet({
         <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-teal-900/55">
           {moneyOnlyRows
-            ? 'Prepaid cash only. Top up with money-only payments (Setup or lot payment form), then park fees, zone charges, and change-date fees deduct each day.'
+            ? 'Prepaid cash only. Top up with money-only payments (Setup or lot payment form). National park fees are manual rows; zone charges and change-date fees still deduct each day.'
             : 'Today is the top day. Older days run down the sheet. Tap a day to fold or open its rows. Tap a Heads used row to see each booking’s agent reference, guest name, and hotel. Those details stay closed until you open them. Cream rows can add or reduce heads and money. White rows are that day’s heads, filled in automatically, and the money those heads use is taken off the balance.'}
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -774,6 +775,7 @@ export function AllotmentSheet({
             </tr>
           </thead>
           <tbody>
+            {!moneyOnlyRows ? (
             <tr className="bg-[#e7eee9]">
               <td className="border border-teal-900/10 text-center text-[11px] text-teal-900/40">+</td>
               <td className="border border-teal-900/10 p-0">
@@ -832,6 +834,7 @@ export function AllotmentSheet({
                 </form>
               </td>
             </tr>
+            ) : null}
             {!hasToday ? (
               <tr aria-hidden="true">
                 <td className={dayGap} colSpan={colCount} />
@@ -883,7 +886,9 @@ export function AllotmentSheet({
                   : group.lines.map((item) => (
                       <Fragment key={item.line.key}>
                         {renderLedgerRow(item.line, item.index)}
-                        {item.line.kind === 'usage' && openUsage.has(item.line.key)
+                        {!moneyOnlyRows &&
+                        item.line.kind === 'usage' &&
+                        openUsage.has(item.line.key)
                           ? renderUsageDetails(item.line, colCount)
                           : null}
                       </Fragment>
@@ -960,7 +965,9 @@ export function AllotmentSheet({
                         ? group.lines
                             .filter(({ line }) => line.kind !== 'refund' && line.kind !== 'charge')
                             .map(({ line }) => {
-                            const canOpen = line.bookings.length > 0 || usageParts(line.note).length > 0
+                            const canOpen =
+                              !moneyOnlyRows &&
+                              (line.bookings.length > 0 || usageParts(line.note).length > 0)
                             const detailOpen = canOpen && openUsage.has(line.key)
                             return (
                               <Fragment key={line.key}>
