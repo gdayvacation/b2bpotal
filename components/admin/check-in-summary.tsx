@@ -1,10 +1,12 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Bus,
   CheckCircle2,
   Clock3,
+  Maximize2,
+  Minimize2,
   Ship,
   Ticket,
   UserRoundX,
@@ -100,6 +102,18 @@ type BoatSummary = {
   checked: PaxBreakdown
 }
 
+type WaitingRow = {
+  code: string
+  program: Program
+  leadGuest: string
+  agentName: string
+  hotel: string
+  pickupTime: string
+  pickedUp: boolean
+  waiting: number
+  total: number
+}
+
 type ServiceSummary = {
   kind: CheckInServiceKind
   people: number
@@ -150,6 +164,7 @@ export function CheckInSummary({
     let bookingCount = 0
     let checkedWithoutPickup = 0
 
+    const waitingRows: WaitingRow[] = []
     const boats = new Map<string, BoatSummary>()
     const services = new Map<CheckInServiceKind, ServiceSummary>()
 
@@ -218,6 +233,20 @@ export function CheckInSummary({
         tourLeaders: Math.max(0, live.tourLeaders - checkedSlice.tourLeaders),
       }
       waitingCheckIn = addPaxBreakdown(waitingCheckIn, notIn)
+      const notInTotal = paxBreakdownTotal(notIn)
+      if (notInTotal > 0) {
+        waitingRows.push({
+          code: booking.code,
+          program: booking.program,
+          leadGuest: booking.leadGuest,
+          agentName: booking.agentName,
+          hotel: booking.pickupHotel,
+          pickupTime: booking.pickupTime,
+          pickedUp: markedPickup,
+          waiting: notInTotal,
+          total: paxBreakdownTotal(live),
+        })
+      }
       if (!markedPickup && enrolled > 0) checkedWithoutPickup += enrolled
 
       toCollect += collectTotal(
@@ -284,9 +313,18 @@ export function CheckInSummary({
       .map((kind) => services.get(kind))
       .filter((row): row is ServiceSummary => Boolean(row && row.people > 0))
 
+    // Picked up (on the way / at the pier) first, then by pickup time.
+    waitingRows.sort(
+      (a, b) =>
+        Number(b.pickedUp) - Number(a.pickedUp) ||
+        (a.pickupTime || '99:99').localeCompare(b.pickupTime || '99:99') ||
+        a.code.localeCompare(b.code),
+    )
+
     return {
       programs,
       bookingCount,
+      waitingRows,
       booked,
       pickedUp,
       checkedIn,
@@ -315,6 +353,20 @@ export function CheckInSummary({
     revision,
   ])
 
+  const [bigScreen, setBigScreen] = useState(false)
+  const expected = Math.max(0, paxBreakdownTotal(model.booked) - paxBreakdownTotal(model.noShow))
+  const checkedTotal = paxBreakdownTotal(model.checkedIn)
+  const percent = expected > 0 ? Math.min(100, Math.round((checkedTotal / expected) * 100)) : 0
+
+  useEffect(() => {
+    if (!bigScreen) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setBigScreen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [bigScreen])
+
   const seatsLeft = model.boatRows
     .filter((row) => !row.partner)
     .reduce((sum, row) => sum + Math.max(0, row.capacity - paxBreakdownTotal(row.arranged)), 0)
@@ -336,6 +388,15 @@ export function CheckInSummary({
             {model.bookingCount} booking{model.bookingCount === 1 ? '' : 's'}
           </p>
         </div>
+        <div className="flex flex-col items-end gap-2">
+        <button
+          type="button"
+          onClick={() => setBigScreen(true)}
+          className="inline-flex items-center gap-1.5 rounded-full bg-teal-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-teal-800"
+        >
+          <Maximize2 className="size-3.5" />
+          Big screen
+        </button>
         <p className="text-sm font-medium text-teal-900/70">
           {paxBreakdownTotal(model.booked)} booked
           <span className="mx-1.5 text-teal-900/25">→</span>
@@ -343,9 +404,11 @@ export function CheckInSummary({
           <span className="mx-1.5 text-teal-900/25">→</span>
           {paxBreakdownTotal(model.checkedIn)} checked in
         </p>
+        </div>
       </div>
 
       <div className="space-y-4 px-4 py-4 sm:px-5">
+        <ProgressBar percent={percent} checked={checkedTotal} expected={expected} />
         <div className="grid gap-3 lg:grid-cols-3">
           <FlowCard
             tone="sky"
@@ -397,6 +460,8 @@ export function CheckInSummary({
           </div>
         ) : null}
 
+        <WaitingList rows={model.waitingRows} />
+
         <div>
           <div className="mb-2 flex items-end justify-between gap-3">
             <h3 className="text-sm font-semibold text-teal-950">Boats</h3>
@@ -447,7 +512,176 @@ export function CheckInSummary({
           )}
         </div>
       </div>
+      {bigScreen ? (
+        <BigScreen
+          title={`${formatShortDate(date)}${programFilter === 'all' ? ' · All programs' : programFilter === 'PP' ? ' · Phi Phi' : ' · James Bond'}`}
+          percent={percent}
+          checked={checkedTotal}
+          expected={expected}
+          pickedUp={paxBreakdownTotal(model.pickedUp)}
+          stillToPickUp={paxBreakdownTotal(model.stillToPickUp)}
+          noShow={paxBreakdownTotal(model.noShow)}
+          rows={model.waitingRows}
+          onClose={() => setBigScreen(false)}
+        />
+      ) : null}
     </section>
+  )
+}
+
+function progressTone(percent: number) {
+  if (percent >= 90) return 'bg-emerald-500'
+  if (percent >= 50) return 'bg-amber-400'
+  return 'bg-sky-500'
+}
+
+function ProgressBar({ percent, checked, expected }: { percent: number; checked: number; expected: number }) {
+  return (
+    <div className="rounded-2xl bg-teal-50/60 p-3 ring-1 ring-teal-900/8">
+      <div className="mb-1.5 flex items-end justify-between gap-3">
+        <p className="text-xs font-bold tracking-wide text-teal-800 uppercase">Check-in progress</p>
+        <p className="text-sm font-semibold text-teal-950 tabular-nums">
+          {checked} / {expected} pax · {percent}%
+        </p>
+      </div>
+      <div className="h-3 overflow-hidden rounded-full bg-white ring-1 ring-teal-900/10">
+        <div
+          className={cn('h-full rounded-full transition-all duration-500', progressTone(percent))}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+function WaitingList({ rows, large = false }: { rows: WaitingRow[]; large?: boolean }) {
+  return (
+    <div>
+      <div className="mb-2 flex items-end justify-between gap-3">
+        <h3 className={cn('font-semibold text-teal-950', large ? 'text-2xl' : 'text-sm')}>
+          Not checked in yet
+        </h3>
+        <p className={cn('font-medium text-teal-800/70', large ? 'text-lg' : 'text-xs')}>
+          {rows.length} booking{rows.length === 1 ? '' : 's'} · {rows.reduce((sum, row) => sum + row.waiting, 0)} pax
+        </p>
+      </div>
+      {rows.length === 0 ? (
+        <p className={cn('rounded-2xl bg-emerald-50 px-4 py-5 text-center font-semibold text-emerald-800', large ? 'text-2xl' : 'text-sm')}>
+          Everyone is checked in 🎉
+        </p>
+      ) : (
+        <div className={cn('overflow-auto rounded-2xl ring-1 ring-teal-900/10', large ? 'max-h-none' : 'max-h-80')}>
+          <table className={cn('w-full', large ? 'text-xl' : 'text-sm')}>
+            <thead className="sticky top-0 bg-teal-50 text-left text-teal-800">
+              <tr>
+                <th className="px-3 py-2 font-semibold">Booking</th>
+                <th className="px-3 py-2 font-semibold">Lead guest</th>
+                <th className="px-3 py-2 font-semibold">Agent</th>
+                <th className="px-3 py-2 font-semibold">Pickup</th>
+                <th className="px-3 py-2 text-right font-semibold">Waiting</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={`${row.program}-${row.code}`} className="border-t border-teal-900/8 bg-white">
+                  <td className="px-3 py-2 font-mono font-semibold text-teal-950">{row.code}</td>
+                  <td className="px-3 py-2 text-teal-950">{row.leadGuest || '—'}</td>
+                  <td className="px-3 py-2 text-teal-900/70">{row.agentName || '—'}</td>
+                  <td className="px-3 py-2">
+                    <span
+                      className={cn(
+                        'rounded-full px-2 py-0.5 font-semibold ring-1',
+                        large ? 'text-base' : 'text-[11px]',
+                        row.pickedUp
+                          ? 'bg-amber-50 text-amber-800 ring-amber-200'
+                          : 'bg-neutral-50 text-neutral-600 ring-neutral-200',
+                      )}
+                    >
+                      {row.pickedUp ? 'Picked up' : 'Not picked up'}
+                    </span>
+                    <span className="ml-2 text-teal-900/60">
+                      {row.pickupTime || ''}
+                      {row.hotel ? ` · ${row.hotel}` : ''}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-right font-semibold text-teal-950 tabular-nums">
+                    {row.waiting}/{row.total}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function BigScreen({
+  title,
+  percent,
+  checked,
+  expected,
+  pickedUp,
+  stillToPickUp,
+  noShow,
+  rows,
+  onClose,
+}: {
+  title: string
+  percent: number
+  checked: number
+  expected: number
+  pickedUp: number
+  stillToPickUp: number
+  noShow: number
+  rows: WaitingRow[]
+  onClose: () => void
+}) {
+  const stats = [
+    { label: 'Checked in', value: `${checked}/${expected}`, tone: 'text-emerald-700' },
+    { label: 'Picked up', value: pickedUp, tone: 'text-amber-700' },
+    { label: 'Still to pick up', value: stillToPickUp, tone: 'text-sky-700' },
+    { label: 'No-show', value: noShow, tone: 'text-rose-700' },
+  ]
+  return (
+    <div className="fixed inset-0 z-[100] overflow-auto bg-white p-6 sm:p-10">
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <div>
+          <p className="text-lg font-bold tracking-[0.16em] text-teal-700/60 uppercase">Check-in</p>
+          <h2 className="font-display text-4xl font-semibold text-teal-950">{title}</h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex items-center gap-2 rounded-full bg-teal-900 px-5 py-3 text-lg font-semibold text-white"
+        >
+          <Minimize2 className="size-5" />
+          Exit
+        </button>
+      </div>
+      <div className="mb-8">
+        <div className="mb-3 flex items-end justify-between">
+          <p className="text-2xl font-semibold text-teal-900">Progress</p>
+          <p className="font-display text-7xl font-semibold text-teal-950 tabular-nums">{percent}%</p>
+        </div>
+        <div className="h-10 overflow-hidden rounded-full bg-teal-50 ring-1 ring-teal-900/10">
+          <div
+            className={cn('h-full rounded-full transition-all duration-700', progressTone(percent))}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      </div>
+      <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {stats.map((stat) => (
+          <div key={stat.label} className="rounded-3xl bg-teal-50/60 p-6 ring-1 ring-teal-900/8">
+            <p className="text-xl font-semibold text-teal-900/70">{stat.label}</p>
+            <p className={cn('font-display mt-2 text-6xl font-semibold tabular-nums', stat.tone)}>{stat.value}</p>
+          </div>
+        ))}
+      </div>
+      <WaitingList rows={rows} large />
+    </div>
   )
 }
 
