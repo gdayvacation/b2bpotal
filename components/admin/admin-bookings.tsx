@@ -52,7 +52,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { addDaysISO, formatShortDate, startOfToday, toISODate } from '@/lib/format'
-import { OPS_BOOKING_LOOKBACK_DAYS } from '@/lib/supabase/portal-db'
+import { ADMIN_SEARCH_LOOKBACK_DAYS, OPS_BOOKING_LOOKBACK_DAYS } from '@/lib/supabase/portal-db'
 import { bookingTourAmount, parseAgentBillingType, ratesForBooking } from '@/lib/invoice'
 import { formatThbAmount, isLateFeeTimeForDate } from '@/lib/booking-cutoffs'
 import { usePortalTodayISO } from '@/lib/use-portal-today'
@@ -507,7 +507,15 @@ function useReviewedDuplicates() {
 }
 
 export function AdminBookings() {
-  const { bookings, bookingCutoffs, cancelBooking, hydrated, setBookingPickupTime } = usePortal()
+  const {
+    bookings,
+    bookingCutoffs,
+    cancelBooking,
+    hydrated,
+    setBookingPickupTime,
+    sessionRole,
+    ensureBookingsForRange,
+  } = usePortal()
   const invoiceStore = useInvoiceStore()
   const searchParams = useSearchParams()
   const createdCode = searchParams.get('created')
@@ -539,7 +547,16 @@ export function AdminBookings() {
   const hasSelectedDate = Boolean(selectedDate)
   const hasActiveFilter = quick === 'today' || hasSelectedDate || isSearching || program !== 'all'
   const today = usePortalTodayISO()
-  const searchFrom = addDaysISO(today, -OPS_BOOKING_LOOKBACK_DAYS)
+  const isAdmin = sessionRole === 'admin'
+  const searchLookbackDays = isAdmin ? ADMIN_SEARCH_LOOKBACK_DAYS : OPS_BOOKING_LOOKBACK_DAYS
+  const searchFrom = addDaysISO(today, -searchLookbackDays)
+
+  // Admin only: the first search pulls days 31–90 once (cached by the provider).
+  useEffect(() => {
+    if (!hydrated || !isAdmin || !isSearching) return
+    const olderTo = addDaysISO(today, -(OPS_BOOKING_LOOKBACK_DAYS + 1))
+    void ensureBookingsForRange(searchFrom, olderTo)
+  }, [hydrated, isAdmin, isSearching, today, searchFrom, ensureBookingsForRange])
   const { reviewed: reviewedDuplicates, markReviewed: markDuplicateReviewed } =
     useReviewedDuplicates()
 
@@ -773,7 +790,7 @@ export function AdminBookings() {
     <div className="w-full">
       <PageHeader
         title="Booking"
-        description="Partner reservations — default view shows the latest 200. Search covers the last 30 days and every future trip."
+        description={`Partner reservations — default view shows the latest 200. Search covers the last ${searchLookbackDays} days and every future trip.`}
         actions={
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Link href="/admin/bookings/new" className={cn(buttonVariants(), 'h-10 gap-1.5')}>

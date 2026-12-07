@@ -356,6 +356,13 @@ function asDateString(value: string) {
 /** How far back ops pages load on open (pickup / vans / boats / check-in). */
 export const OPS_BOOKING_LOOKBACK_DAYS = 30
 
+/**
+ * Admin Booking page search only: how far back a text search reaches.
+ * Older days (31–90) are fetched lazily the first time an admin searches,
+ * so page load and every other screen keep the 30-day window.
+ */
+export const ADMIN_SEARCH_LOOKBACK_DAYS = 90
+
 /** Boat, van, check-in, and seat rows kept live for marina / admin tablets. */
 export const OPS_BOARD_LOOKBACK_DAYS = 3
 export const OPS_BOARD_FORWARD_DAYS = 7
