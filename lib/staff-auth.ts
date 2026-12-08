@@ -10,6 +10,8 @@ export const ACCOUNTING_AUTH_VALUE = 'account'
 
 type StaffSessionResponse = {
   role: StaffRole | null
+  /** Epoch ms when this sign-in ends (1 hour after the PIN was entered). */
+  expiresAt?: number
 }
 
 type StaffLoginResponse = {
@@ -74,9 +76,71 @@ export async function readStaffSession(): Promise<StaffRole | null> {
   if (!response.ok) return null
   const payload = (await response.json().catch(() => ({}))) as StaffSessionResponse
   const role = isStaffRole(payload.role) ? payload.role : null
-  if (role) await ensureStaffDatabaseSession(role)
+  if (role) {
+    await ensureStaffDatabaseSession(role)
+    if (typeof payload.expiresAt === 'number') scheduleStaffExpiry(payload.expiresAt)
+  } else {
+    await forgetStaffDatabaseSession()
+  }
   return role
 }
+
+/**
+ * Staff sign-in is not remembered: if the cookie is gone (browser closed) or expired,
+ * drop the staff database token this browser still holds. Local only, so other
+ * signed-in devices are not affected. Guest / helper / partner sessions are left alone.
+ */
+async function forgetStaffDatabaseSession() {
+  if (!hasSupabaseConfig()) return
+  try {
+    const client = getSupabaseBrowserClient()
+    const { data } = await client.auth.getSession()
+    if (isStaffRole(String(data.session?.user.app_metadata?.role ?? ''))) {
+      await client.auth.signOut({ scope: 'local' })
+    }
+  } catch {
+    // Nothing stored — fine.
+  }
+}
+
+let expiryTimer: ReturnType<typeof setTimeout> | null = null
+let expiryAt = 0
+
+function expireStaffSessionNow() {
+  if (expiryTimer) clearTimeout(expiryTimer)
+  expiryTimer = null
+  expiryAt = 0
+  void (async () => {
+    await forgetStaffDatabaseSession()
+    await fetch('/api/staff/logout', { method: 'POST' }).catch(() => undefined)
+    window.location.reload()
+  })()
+}
+
+function checkStaffExpiry() {
+  if (expiryAt && Date.now() >= expiryAt) expireStaffSessionNow()
+}
+
+/** While a staff page is open, send the person back to the PIN screen when the hour is up. */
+function scheduleStaffExpiry(expiresAt: number) {
+  if (typeof window === 'undefined') return
+  if (expiryAt === expiresAt && expiryTimer) return
+  if (expiryTimer) clearTimeout(expiryTimer)
+  expiryAt = expiresAt
+  const wait = Math.max(0, expiresAt - Date.now())
+  // setTimeout caps at ~24.8 days; the session is at most 24 hours.
+  expiryTimer = setTimeout(expireStaffSessionNow, wait)
+  if (!expiryListenersAdded) {
+    expiryListenersAdded = true
+    // Phones and background tabs pause timers — re-check when the screen comes back.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkStaffExpiry()
+    })
+    window.addEventListener('focus', checkStaffExpiry)
+  }
+}
+
+let expiryListenersAdded = false
 
 /**
  * Data access is enforced by RLS on the staff JWT. If this browser lost it (storage cleared,

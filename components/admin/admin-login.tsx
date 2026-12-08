@@ -151,7 +151,7 @@ export function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
                 id="admin-pin"
                 type="password"
                 inputMode={mode === 'admin' ? 'numeric' : 'text'}
-                autoComplete={mode === 'admin' ? 'one-time-code' : 'current-password'}
+                autoComplete={mode === 'admin' ? 'one-time-code' : 'off'}
                 autoFocus
                 maxLength={mode === 'admin' ? 4 : 64}
                 value={pin}

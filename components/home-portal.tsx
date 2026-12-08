@@ -148,7 +148,7 @@ function AssistantAccessCard() {
           <input
             ref={passwordRef}
             type="password"
-            autoComplete="current-password"
+            autoComplete="off"
             value={password}
             onChange={(event) => {
               setPassword(event.target.value)

@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import type { StaffRole } from '@/lib/staff-auth'
 import { isStaffRole } from '@/lib/staff-roles'
@@ -18,15 +19,27 @@ export function staffSessionIdleDays() {
   return 14
 }
 
-/** Cookie lifetime matches idle window so abandoned browsers drop access. */
-export function staffCookieMaxAgeSeconds() {
-  return staffSessionIdleDays() * 24 * 60 * 60
+/**
+ * Hard limit on one staff sign-in. After this the PIN / password must be entered again,
+ * even if the person is active. Not renewed on use. Override with STAFF_SESSION_MAX_MINUTES.
+ */
+export function staffSessionMaxSeconds() {
+  const n = Math.floor(Number(process.env.STAFF_SESSION_MAX_MINUTES))
+  if (Number.isFinite(n) && n >= 1) return Math.min(n, 24 * 60) * 60
+  return 60 * 60
 }
 
 export type StaffSessionParts = {
   role: StaffRole
   id: string
   token: string
+  /** Sign-in time, epoch seconds. */
+  issuedAt: number
+}
+
+/** Epoch ms when this sign-in stops being accepted. */
+export function staffSessionExpiresAt(parts: StaffSessionParts) {
+  return (parts.issuedAt + staffSessionMaxSeconds()) * 1000
 }
 
 export { isStaffRole } from '@/lib/staff-roles'
@@ -82,32 +95,71 @@ export function staffMaxSessions(role: StaffRole) {
   return 6
 }
 
+/**
+ * Browser-session cookie (no maxAge): closing the browser forgets the sign-in.
+ * The 1-hour limit is enforced from the signed issuedAt inside the value.
+ */
 export function staffCookieOptions() {
   return {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax' as const,
     path: '/',
-    maxAge: staffCookieMaxAgeSeconds(),
   }
 }
 
-/** Cookie value: role.id.token (legacy bare role still parsed as role-only). */
-export function encodeStaffCookie(parts: StaffSessionParts) {
-  return `${parts.role}.${parts.id}.${parts.token}`
+function cookieSecret() {
+  return (
+    process.env.STAFF_SESSION_SECRET?.trim() ||
+    process.env.STAFF_SUPABASE_PASSWORD?.trim() ||
+    ''
+  )
 }
 
+function signCookieBody(body: string) {
+  return createHmac('sha256', cookieSecret()).update(body).digest('base64url')
+}
+
+/** Cookie value: role.id.token.issuedAt.signature */
+export function encodeStaffCookie(parts: StaffSessionParts) {
+  const body = `${parts.role}.${parts.id}.${parts.token}.${parts.issuedAt}`
+  return `${body}.${signCookieBody(body)}`
+}
+
+/** Returns null for missing, tampered, older-format, or expired (over 1 hour) cookies. */
 export function parseStaffCookie(value: string | undefined | null): StaffSessionParts | null {
   const raw = String(value ?? '').trim()
-  if (!raw) return null
-  if (isStaffRole(raw)) {
-    // Legacy cookie before device limits — treat as signed-out so user re-logins once.
-    return null
-  }
-  const [role, id, token] = raw.split('.')
+  if (!raw || !cookieSecret()) return null
+  const pieces = raw.split('.')
+  if (pieces.length !== 5) return null // older cookie formats → sign in again
+  const [role, id, token, issuedRaw, signature] = pieces
   if (!isStaffRole(role) || !id || !token) return null
   if (!/^[0-9a-f-]{36}$/i.test(id) || token.length < 16) return null
-  return { role, id, token }
+  const issuedAt = Number(issuedRaw)
+  if (!Number.isInteger(issuedAt) || issuedAt <= 0) return null
+
+  const expected = Buffer.from(signCookieBody(`${role}.${id}.${token}.${issuedRaw}`))
+  const given = Buffer.from(signature)
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
+
+  const parts: StaffSessionParts = { role, id, token, issuedAt }
+  const now = Date.now()
+  if (issuedAt * 1000 > now + 60_000) return null
+  if (now >= staffSessionExpiresAt(parts)) return null
+  return parts
+}
+
+/** Like parseStaffCookie but also returns a correctly signed cookie that has expired (for cleanup). */
+export function parseExpiredStaffCookie(value: string | undefined | null): StaffSessionParts | null {
+  const raw = String(value ?? '').trim()
+  const pieces = raw.split('.')
+  if (pieces.length !== 5 || !cookieSecret()) return null
+  const [role, id, token, issuedRaw, signature] = pieces
+  if (!isStaffRole(role)) return null
+  const expected = Buffer.from(signCookieBody(`${role}.${id}.${token}.${issuedRaw}`))
+  const given = Buffer.from(signature)
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
+  return { role, id, token, issuedAt: Number(issuedRaw) }
 }
 
 export async function createStaffSupabaseSession(role: StaffRole) {
@@ -167,7 +219,7 @@ export async function openStaffDeviceSession(
   const token = String(row.token ?? '')
   const openedRole = String(row.role ?? '')
   if (!id || !token || !isStaffRole(openedRole)) return null
-  return { role: openedRole, id, token }
+  return { role: openedRole, id, token, issuedAt: Math.floor(Date.now() / 1000) }
 }
 
 export async function validateStaffDeviceSession(parts: StaffSessionParts): Promise<boolean> {

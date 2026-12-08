@@ -1,11 +1,13 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import {
+  closeStaffDeviceSession,
   createStaffSupabaseSession,
-  encodeStaffCookie,
+  parseExpiredStaffCookie,
   parseStaffCookie,
   STAFF_COOKIE,
   staffCookieOptions,
+  staffSessionExpiresAt,
   validateStaffDeviceSession,
 } from '@/lib/staff-auth-server'
 
@@ -25,9 +27,16 @@ export async function POST() {
 
 export async function GET() {
   const jar = await cookies()
-  const parts = parseStaffCookie(jar.get(STAFF_COOKIE)?.value)
+  const rawCookie = jar.get(STAFF_COOKIE)?.value
+  const parts = parseStaffCookie(rawCookie)
   if (!parts) {
-    return NextResponse.json({ role: null })
+    const response = NextResponse.json({ role: null })
+    if (rawCookie) {
+      // Expired (over 1 hour) or old-format cookie: free the device slot and forget it.
+      await closeStaffDeviceSession(parseExpiredStaffCookie(rawCookie))
+      response.cookies.set(STAFF_COOKIE, '', { ...staffCookieOptions(), maxAge: 0 })
+    }
+    return response
   }
 
   const ok = await validateStaffDeviceSession(parts)
@@ -37,8 +46,6 @@ export async function GET() {
     return response
   }
 
-  // Sliding session: every use pushes the cookie expiry out again (idle window in the DB too).
-  const response = NextResponse.json({ role: parts.role })
-  response.cookies.set(STAFF_COOKIE, encodeStaffCookie(parts), staffCookieOptions())
-  return response
+  // No sliding renewal: the sign-in ends 1 hour after the PIN was entered.
+  return NextResponse.json({ role: parts.role, expiresAt: staffSessionExpiresAt(parts) })
 }
