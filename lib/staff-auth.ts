@@ -1,6 +1,7 @@
 import { getSupabaseBrowserClient, hasSupabaseConfig } from '@/lib/supabase/client'
 import { GUEST_SIGNED_IN_EVENT } from '@/lib/check-in-access'
 import { isStaffRole } from '@/lib/staff-roles'
+import { holdStaffEntry } from '@/lib/staff-entry-delay'
 
 export type StaffRole = 'admin' | 'accounting' | 'assistant'
 
@@ -40,6 +41,7 @@ export async function loginStaff(role: StaffRole, pin: string) {
     throw new Error(payload.error || 'PIN is incorrect.')
   }
   await applySupabaseSession(payload.accessToken, payload.refreshToken)
+  await holdStaffEntry()
 }
 
 export async function loginAssistant(username: string, password: string) {
@@ -53,6 +55,7 @@ export async function loginAssistant(username: string, password: string) {
     throw new Error(payload.error || 'Username or password is incorrect.')
   }
   await applySupabaseSession(payload.accessToken, payload.refreshToken)
+  await holdStaffEntry()
 }
 
 export async function logoutStaff() {
