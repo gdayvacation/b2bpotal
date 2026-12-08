@@ -32,7 +32,7 @@ export async function GET() {
   if (!parts) {
     const response = NextResponse.json({ role: null })
     if (rawCookie) {
-      // Expired (over 1 hour) or old-format cookie: free the device slot and forget it.
+      // Expired (over 20 minutes) or old-format cookie: free the device slot and forget it.
       await closeStaffDeviceSession(parseExpiredStaffCookie(rawCookie))
       response.cookies.set(STAFF_COOKIE, '', { ...staffCookieOptions(), maxAge: 0 })
     }
@@ -46,6 +46,6 @@ export async function GET() {
     return response
   }
 
-  // No sliding renewal: the sign-in ends 1 hour after the PIN was entered.
+  // No sliding renewal: the sign-in ends 20 minutes after the PIN was entered.
   return NextResponse.json({ role: parts.role, expiresAt: staffSessionExpiresAt(parts) })
 }

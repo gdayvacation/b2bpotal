@@ -10,7 +10,7 @@ export const ACCOUNTING_AUTH_VALUE = 'account'
 
 type StaffSessionResponse = {
   role: StaffRole | null
-  /** Epoch ms when this sign-in ends (1 hour after the PIN was entered). */
+  /** Epoch ms when this sign-in ends (20 minutes after the PIN was entered). */
   expiresAt?: number
 }
 
@@ -121,7 +121,7 @@ function checkStaffExpiry() {
   if (expiryAt && Date.now() >= expiryAt) expireStaffSessionNow()
 }
 
-/** While a staff page is open, send the person back to the PIN screen when the hour is up. */
+/** While a staff page is open, send the person back to the PIN screen when the 20 minutes are up. */
 function scheduleStaffExpiry(expiresAt: number) {
   if (typeof window === 'undefined') return
   if (expiryAt === expiresAt && expiryTimer) return

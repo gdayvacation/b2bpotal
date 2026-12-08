@@ -26,7 +26,7 @@ export function staffSessionIdleDays() {
 export function staffSessionMaxSeconds() {
   const n = Math.floor(Number(process.env.STAFF_SESSION_MAX_MINUTES))
   if (Number.isFinite(n) && n >= 1) return Math.min(n, 24 * 60) * 60
-  return 60 * 60
+  return 20 * 60
 }
 
 export type StaffSessionParts = {
@@ -97,7 +97,7 @@ export function staffMaxSessions(role: StaffRole) {
 
 /**
  * Browser-session cookie (no maxAge): closing the browser forgets the sign-in.
- * The 1-hour limit is enforced from the signed issuedAt inside the value.
+ * The 20-minute limit is enforced from the signed issuedAt inside the value.
  */
 export function staffCookieOptions() {
   return {
@@ -126,7 +126,7 @@ export function encodeStaffCookie(parts: StaffSessionParts) {
   return `${body}.${signCookieBody(body)}`
 }
 
-/** Returns null for missing, tampered, older-format, or expired (over 1 hour) cookies. */
+/** Returns null for missing, tampered, older-format, or expired (over 20 minutes) cookies. */
 export function parseStaffCookie(value: string | undefined | null): StaffSessionParts | null {
   const raw = String(value ?? '').trim()
   if (!raw || !cookieSecret()) return null
